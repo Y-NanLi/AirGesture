@@ -29,9 +29,13 @@ jobs:
       # ubuntu 镜像自带 Android SDK（含 cmdline-tools），直接补装需要的组件
       - name: Install SDK packages
         run: |
-          echo "ANDROID_HOME=$ANDROID_HOME"
-          yes | sdkmanager --licenses > /dev/null 2>&1 || true
-          sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0" > /dev/null
+          set -e
+          SM=$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager 2>/dev/null | head -1)
+          echo "sdkmanager=$SM"
+          test -n "$SM"
+          export PATH="$(dirname "$SM"):$PATH"
+          (yes | sdkmanager --licenses > /dev/null 2>&1) || true
+          sdkmanager "platforms;android-34" "build-tools;34.0.0" "platform-tools" > /tmp/sdk.log 2>&1 || { tail -20 /tmp/sdk.log; exit 1; }
           echo "sdk ready"
 
       - name: Set up Gradle
