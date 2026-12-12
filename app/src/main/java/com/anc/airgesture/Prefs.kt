@@ -11,6 +11,7 @@ object Prefs {
     private const val KEY_THRESHOLD = "threshold"
     private const val KEY_MIRROR = "mirror"
     private const val KEY_HINT = "show_hint"
+    private const val KEY_LOW_POWER = "low_power"
     private const val KEY_FLIP_MODE = "flip_mode"
     private const val KEY_MODE = "gesture_mode"
     private const val KEY_FLIP_INVERT = "flip_invert"
@@ -115,6 +116,17 @@ object Prefs {
 
     fun setShowHint(context: Context, on: Boolean) {
         sp(context).edit().putBoolean(KEY_HINT, on).apply()
+    }
+
+    /**
+     * 低功耗：画面里没手时把相机 AE 帧率压到 5fps，看到手再升速；
+     * 熄屏自动暂停相机（这条不受开关影响）。
+     */
+    fun lowPower(context: Context): Boolean =
+        sp(context).getBoolean(KEY_LOW_POWER, true)
+
+    fun setLowPower(context: Context, on: Boolean) {
+        sp(context).edit().putBoolean(KEY_LOW_POWER, on).apply()
     }
 
     /**

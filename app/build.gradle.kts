@@ -3,6 +3,9 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+// 统一签名：本地和 CI 用同一个 debug keystore，保证版本之间能覆盖安装
+val sharedKeystore = file("keystore/debug.keystore")
+
 android {
     namespace = "com.anc.airgesture"
     compileSdk = 34
@@ -11,15 +14,39 @@ android {
         applicationId = "com.anc.airgesture"
         minSdk = 29
         targetSdk = 34
-        versionCode = 8
-        versionName = "1.4.0"
+        versionCode = 9
+        versionName = "1.5.0"
+
+        // 只打真机架构，去掉 x86/x86_64/armeabi-v7a，APK 体积和安装占用都小一半
+        ndk {
+            abiFilters += listOf("arm64-v8a")
+        }
+    }
+
+    signingConfigs {
+        if (sharedKeystore.exists()) {
+            create("shared") {
+                storeFile = sharedKeystore
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+            }
+        }
     }
 
     buildTypes {
+        debug {
+            if (sharedKeystore.exists()) {
+                signingConfig = signingConfigs.getByName("shared")
+            }
+        }
         release {
             isMinifyEnabled = false
-            // 个人自用：release 直接用 debug 签名，省掉配置 keystore 的步骤
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (sharedKeystore.exists()) {
+                signingConfigs.getByName("shared")
+            } else {
+                signingConfigs.getByName("debug")
+            }
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }

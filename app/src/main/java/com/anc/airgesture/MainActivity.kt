@@ -168,7 +168,7 @@ class MainActivity : Activity() {
         render()
     }
 
-    /** 提示开关 + 悬浮窗授权 */
+    /** 提示开关 + 低功耗开关 + 悬浮窗授权 */
     private fun setupHintControls() {
         val cbHint = findViewById<CheckBox>(R.id.cbHint)
         cbHint.isChecked = Prefs.showHint(this)
@@ -177,6 +177,13 @@ class MainActivity : Activity() {
             if (checked && !OverlayHint.canShow(this)) {
                 Toast.makeText(this, "还需要授予悬浮窗权限才能显示提示", Toast.LENGTH_LONG).show()
             }
+        }
+
+        val cbLowPower = findViewById<CheckBox>(R.id.cbLowPower)
+        cbLowPower.isChecked = Prefs.lowPower(this)
+        cbLowPower.setOnCheckedChangeListener { _, checked ->
+            Prefs.setLowPower(this, checked)
+            restartIfRunning()
         }
 
         findViewById<Button>(R.id.btnOverlay).setOnClickListener {

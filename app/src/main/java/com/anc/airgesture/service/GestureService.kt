@@ -5,14 +5,14 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.util.Log
-import androidx.camera.core.CameraSelector
-import androidx.camera.core.ImageAnalysis
-import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleService
@@ -21,6 +21,7 @@ import com.anc.airgesture.MainActivity
 import com.anc.airgesture.OverlayHint
 import com.anc.airgesture.Prefs
 import com.anc.airgesture.R
+import com.anc.airgesture.camera.CameraController
 import com.anc.airgesture.gesture.HandGestureEngine
 import com.anc.airgesture.inject.InjectRouter
 import java.util.concurrent.ExecutorService
@@ -41,7 +42,8 @@ class GestureService : LifecycleService() {
 
     private var analysisExecutor: ExecutorService = Executors.newSingleThreadExecutor()
     private var engine: HandGestureEngine? = null
-    private var provider: ProcessCameraProvider? = null
+    private var camera: CameraController? = null
+    private var screenReceiver: BroadcastReceiver? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -57,8 +59,20 @@ class GestureService : LifecycleService() {
             return
         }
 
+        val controller = CameraController(
+            context = this,
+            owner = this,
+            executor = analysisExecutor,
+            onFrame = { proxy ->
+                val e = engine
+                if (e == null) proxy.close() else e.feed(proxy)
+            }
+        )
+        camera = controller
+        controller.lowPower = Prefs.lowPower(this)
+
         engine = HandGestureEngine(
-            this,
+            context = this,
             onCommand = { cmd ->
                 if (Prefs.showHint(this)) OverlayHint.show(this, Cmd.nameOf(cmd))
                 InjectRouter.send(this, cmd)
@@ -66,10 +80,13 @@ class GestureService : LifecycleService() {
             onHint = { text ->
                 if (Prefs.showHint(this)) OverlayHint.show(this, text)
             },
+            onHandSeen = { controller.onHandSeen() },
         ).also { it.start() }
 
+        controller.start()
+        registerScreenReceiver()
+
         InjectRouter.probe(this)
-        bindFrontCamera()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -82,7 +99,10 @@ class GestureService : LifecycleService() {
     }
 
     override fun onDestroy() {
-        runCatching { provider?.unbindAll() }
+        screenReceiver?.let { runCatching { unregisterReceiver(it) } }
+        screenReceiver = null
+        camera?.stop()
+        camera = null
         engine?.stop()
         engine = null
         OverlayHint.release()
@@ -91,36 +111,24 @@ class GestureService : LifecycleService() {
         super.onDestroy()
     }
 
-    private fun bindFrontCamera() {
-        val future = ProcessCameraProvider.getInstance(this)
-        future.addListener({
-            try {
-                val cameraProvider = future.get()
-                provider = cameraProvider
-
-                val analysis = ImageAnalysis.Builder()
-                    .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-                    .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
-                    .build()
-
-                analysis.setAnalyzer(analysisExecutor) { proxy ->
-                    val e = engine
-                    if (e == null) proxy.close() else e.feed(proxy)
+    /** 熄屏就松手：解绑相机、停止推理；亮屏立刻恢复 */
+    private fun registerScreenReceiver() {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                when (intent?.action) {
+                    Intent.ACTION_SCREEN_OFF -> camera?.pause()
+                    Intent.ACTION_SCREEN_ON -> camera?.resume()
                 }
-
-                cameraProvider.unbindAll()
-                cameraProvider.bindToLifecycle(
-                    this,
-                    CameraSelector.DEFAULT_FRONT_CAMERA,
-                    analysis
-                )
-                Log.i(TAG, "camera bound")
-            } catch (t: Throwable) {
-                Log.e(TAG, "bind camera failed", t)
-                Prefs.setEnabled(this, false)
-                stopSelf()
             }
-        }, ContextCompat.getMainExecutor(this))
+        }
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_SCREEN_ON)
+        }
+        ContextCompat.registerReceiver(
+            this, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED
+        )
+        screenReceiver = receiver
     }
 
     private fun createChannel() {

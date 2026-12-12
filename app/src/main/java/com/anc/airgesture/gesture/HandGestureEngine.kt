@@ -1,8 +1,6 @@
 package com.anc.airgesture.gesture
 
 import android.content.Context
-import android.graphics.Bitmap
-import android.graphics.Matrix
 import android.os.SystemClock
 import android.util.Log
 import androidx.camera.core.ImageProxy
@@ -11,6 +9,7 @@ import com.anc.airgesture.Prefs
 import com.google.mediapipe.framework.image.BitmapImageBuilder
 import com.google.mediapipe.tasks.core.BaseOptions
 import com.google.mediapipe.tasks.core.Delegate
+import com.google.mediapipe.tasks.vision.core.ImageProcessingOptions
 import com.google.mediapipe.tasks.vision.core.RunningMode
 import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarker
 import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarkerResult
@@ -18,12 +17,14 @@ import com.google.mediapipe.tasks.components.containers.NormalizedLandmark
 
 /**
  * 把 CameraX 的分析帧喂给 MediaPipe HandLandmarker，
- * 再用关键点判断「张开手掌的方向滑动」和「握拳（返回）」。
+ * 再用关键点判断「张开手掌的方向滑动」「手掌翻转」「数字手势」。
  */
 class HandGestureEngine(
     private val context: Context,
     private val onCommand: (Int) -> Unit,
     private val onHint: (String) -> Unit = {},
+    /** 每帧看到手就回调一次，用来把相机从闲置帧率拉到全速 */
+    private val onHandSeen: () -> Unit = {},
 ) {
     companion object {
         private const val TAG = "AirGesture"
@@ -53,9 +54,21 @@ class HandGestureEngine(
     private var fistLockedUntil = 0L
 
     fun start() {
+        // 优先 GPU：同样一帧推理时间更短，CPU 占用和耗电都低；不支持时回退 CPU
+        landmarker = try {
+            create(Delegate.GPU)
+        } catch (t: Throwable) {
+            Log.w(TAG, "GPU delegate unavailable, fall back to CPU", t)
+            create(Delegate.CPU)
+        }
+        lastTimestamp = 0L
+        Log.i(TAG, "engine started, threshold=${tracker.threshold}, mirror=${tracker.mirrorX}")
+    }
+
+    private fun create(delegate: Delegate): HandLandmarker {
         val baseOptions = BaseOptions.builder()
             .setModelAssetPath("hand_landmarker.task")
-            .setDelegate(Delegate.CPU)
+            .setDelegate(delegate)
             .build()
 
         val options = HandLandmarker.HandLandmarkerOptions.builder()
@@ -69,9 +82,7 @@ class HandGestureEngine(
             .setErrorListener { e -> Log.w(TAG, "landmarker error", e) }
             .build()
 
-        landmarker = HandLandmarker.createFromOptions(context, options)
-        lastTimestamp = 0L
-        Log.i(TAG, "engine started, threshold=${tracker.threshold}, mirror=${tracker.mirrorX}")
+        return HandLandmarker.createFromOptions(context, options)
     }
 
     fun stop() {
@@ -87,22 +98,19 @@ class HandGestureEngine(
             return
         }
         try {
-            val raw = proxy.toBitmap()
+            val bitmap = proxy.toBitmap()
             val rotation = proxy.imageInfo.rotationDegrees
-            val upright: Bitmap = if (rotation != 0) {
-                Bitmap.createBitmap(
-                    raw, 0, 0, raw.width, raw.height,
-                    Matrix().apply { postRotate(rotation.toFloat()) }, true
-                )
-            } else {
-                raw
-            }
 
             var ts = SystemClock.uptimeMillis()
             if (ts <= lastTimestamp) ts = lastTimestamp + 1
             lastTimestamp = ts
 
-            lm.detectAsync(BitmapImageBuilder(upright).build(), ts)
+            // 旋转交给 MediaPipe 内部做，省掉每帧一次整幅 Bitmap 的旋转拷贝
+            val imageOptions = ImageProcessingOptions.builder()
+                .setRotationDegrees(rotation)
+                .build()
+
+            lm.detectAsync(BitmapImageBuilder(bitmap).build(), imageOptions, ts)
         } catch (t: Throwable) {
             Log.w(TAG, "feed failed", t)
         } finally {
@@ -112,8 +120,7 @@ class HandGestureEngine(
 
     private fun handleResult(result: HandLandmarkerResult) {
         val hand = result.landmarks().firstOrNull()
-        if (hand == null) {
-            tracker.reset()
+        if (hand == null) {            tracker.reset()
             flipDetector.reset()
             digitDetector.onSample(DigitGestureDetector.Pose.NONE, SystemClock.uptimeMillis())
             fistStart = 0L
@@ -123,6 +130,9 @@ class HandGestureEngine(
 
         val now = SystemClock.uptimeMillis()
         val palm = hand[9] // 中指掌指关节，最稳定的手掌中心参考点
+
+        // 画面里有手 → 通知相机切到全速帧率（闲置时是低帧率）
+        onHandSeen()
 
         if (mode == Prefs.MODE_DIGIT) {
             // 数字手势：先张开手掌待命，再比 1（下滑）/ 2（上滑）
