@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">隔空手势</string>
+    <string name="a11y_label">隔空手势 · 事件注入</string>
+    <string name="a11y_desc">把识别到的手势转换成滑动、返回、音量和播放控制。本服务不读取屏幕内容，只执行模拟操作。</string>
+</resources>

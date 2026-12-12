@@ -1,0 +1,8 @@
+* text=auto eol=lf
+*.kt   text
+*.kts  text
+*.xml  text
+*.md   text
+*.task binary
+*.apk  binary
+*.jar  binary
