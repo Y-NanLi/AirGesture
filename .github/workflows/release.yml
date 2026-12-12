@@ -1,0 +1,88 @@
+name: Release APK
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install SDK packages
+        run: |
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0" > /dev/null
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: '8.7'
+
+      - name: Read version from build.gradle.kts
+        id: ver
+        run: |
+          V=$(grep -oP 'versionName\s*=\s*"\K[^"]+' app/build.gradle.kts | head -1)
+          C=$(grep -oP 'versionCode\s*=\s*\K[0-9]+' app/build.gradle.kts | head -1)
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          echo "code=$C" >> "$GITHUB_OUTPUT"
+          echo "versionName=$V versionCode=$C"
+
+      - name: Assemble release APK
+        run: gradle :app:assembleRelease --no-daemon --stacktrace
+
+      - name: Rename APK
+        id: apk
+        run: |
+          SRC=app/build/outputs/apk/release/app-release.apk
+          OUT="AirGesture-v${{ steps.ver.outputs.version }}.apk"
+          cp "$SRC" "$OUT"
+          echo "path=$OUT" >> "$GITHUB_OUTPUT"
+          ls -lh "$OUT"
+
+      - name: Create Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || format('v{0}', steps.ver.outputs.version) }}
+          name: 隔空手势 v${{ steps.ver.outputs.version }}
+          files: ${{ steps.apk.outputs.path }}
+          generate_release_notes: true
+          draft: false
+          prerelease: false
+          body: |
+            ### 安装
+
+            1. 下载下方 APK 直接安装（debug 签名，覆盖安装需保持同签名）。
+            2. 授予「相机」「通知」权限，允许自启动、设为无省电限制。
+            3. 选一条注入通道：
+               - **LSPosed**：启用模块，作用域只勾「系统框架」，重启手机
+               - **Root**：首次触发时在 Magisk / KernelSU 里允许 su
+               - **无障碍**：App 内点「开启无障碍」，打开「隔空手势 · 事件注入」
+            4. 下拉控制中心 → 编辑 → 把「隔空手势」拖进面板。
+
+            ### 版本
+
+            - versionName `${{ steps.ver.outputs.version }}`
+            - versionCode `${{ steps.ver.outputs.code }}`
+
+            手势说明、构建方法与排错见 [README](https://github.com/${{ github.repository }}#readme)。

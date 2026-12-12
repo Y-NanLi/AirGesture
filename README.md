@@ -89,6 +89,19 @@ app/src/main/java/com/anc/airgesture/
 
 release 版配置成用 debug 签名（自用足够）：`./gradlew :app:assembleRelease`。
 
+## 发版（自动出 Release）
+
+推一个 `v*` 标签，GitHub Actions 会自动编译 release APK 并生成 Release（`.github/workflows/release.yml`）。也可以在 Actions 页面手动 `Run workflow`。
+
+本地一键发版：
+
+```powershell
+.\scripts\release.ps1              # 用当前版本号发版
+.\scripts\release.ps1 -Bump patch  # 版本号自增后发版：patch / minor / major
+```
+
+脚本做的事：改 `versionCode`/`versionName` → 提交 → 打 `vX.Y.Z` → 推送；剩下交给 Actions。
+
 ## 安装与配置
 
 1. 安装 APK，授予「相机」「通知」权限。
