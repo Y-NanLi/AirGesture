@@ -17,6 +17,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleService
 import com.anc.airgesture.Cmd
+import com.anc.airgesture.Controller
 import com.anc.airgesture.MainActivity
 import com.anc.airgesture.OverlayHint
 import com.anc.airgesture.Prefs
@@ -54,10 +55,12 @@ class GestureService : LifecycleService() {
             != PackageManager.PERMISSION_GRANTED
         ) {
             Log.w(TAG, "camera permission missing, stop service")
-            Prefs.setEnabled(this, false)
             stopSelf()
             return
         }
+
+        // 走到这里：前台通知已经挂上、相机权限也有，服务真正起来了
+        Controller.onServiceStarted(this)
 
         val controller = CameraController(
             context = this,
@@ -91,7 +94,6 @@ class GestureService : LifecycleService() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
-            Prefs.setEnabled(this, false)
             stopSelf()
             return START_NOT_STICKY
         }
@@ -108,6 +110,7 @@ class GestureService : LifecycleService() {
         OverlayHint.release()
         analysisExecutor.shutdown()
         runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+        Controller.onServiceStopped(this)
         super.onDestroy()
     }
 

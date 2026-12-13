@@ -28,6 +28,13 @@
             </intent-filter>
         </activity>
 
+        <!-- 控制中心点击后的一次性中转页：由前台 Activity 启动摄像头前台服务，绕开 Android 14+ 的后台启动限制 -->
+        <activity
+            android:name=".TileLaunchActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
         <!-- 前置摄像头识别手势的前台服务 -->
         <service
             android:name=".service.GestureService"

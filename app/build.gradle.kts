@@ -14,8 +14,8 @@ android {
         applicationId = "com.anc.airgesture"
         minSdk = 29
         targetSdk = 34
-        versionCode = 9
-        versionName = "1.5.0"
+        versionCode = 10
+        versionName = "1.5.1"
 
         // 只打真机架构，去掉 x86/x86_64/armeabi-v7a，APK 体积和安装占用都小一半
         ndk {
